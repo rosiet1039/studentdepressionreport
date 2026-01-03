@@ -1,0 +1,255 @@
+---
+title: "SAT302 Final Project: Student Depression"
+output: html_document
+date: "2025-11-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+#install package
+install.packages("e1071")
+# load the data
+library(e1071)
+library(ggplot2)
+library(dplyr)
+```
+
+## R Markdown
+
+
+```{r depression}
+depression <- read.csv(file="studentdepression.csv", header=T)
+
+# replacing all non-ASCII dashes with standard ones
+depression$Sleep.Duration <- gsub("–", "-", depression$Sleep.Duration)
+
+#filtering out the predictors we're using
+depression <- depression[,c(2,6,8, 9,11,12,14,15,16,17,18)]
+
+#convert text answers to indicator/ encoding text answers
+depression$Gender <- trimws(depression$Gender)         # remove stray spaces
+depression$Gender_f <- factor(depression$Gender,
+                              levels = c("Female", "Male"),
+                              labels = c("Female", "Male"))
+depression$Depression_f <- factor(depression$Depression,
+                                  levels = c(0, 1),
+                                  labels = c("No", "Yes"))
+depression$Family.History.of.Mental.Illness <- ifelse(depression$Family.History.of.Mental.Illness == 'Yes', 1,0)
+depression$Have.you.ever.had.suicidal.thoughts.. <- ifelse(depression$Have.you.ever.had.suicidal.thoughts.. == 'Yes',1,0)
+depression$Dietary.Habits_f <- factor(depression$Dietary.Habits,
+    levels = c("Unhealthy", "Moderate", "Healthy"),
+    ordered = TRUE)
+depression$Sleep.Duration_f <- factor(depression$Sleep.Duration,
+    levels = c("Less than 5 hours", "5-6 hours", "7-8 hours", "More than 8 hours"),
+    ordered = TRUE)
+
+#remove missing values
+depression <- na.omit(depression)
+
+boxplot(depression$CGPA, ylab= "CGPA", main="BoxPlot of CGPA")
+
+#taking out rows with CGPA 0
+depression = filter(depression, CGPA > 0)
+depression
+```
+
+
+```{r CGPA, echo=FALSE}
+#summary statistics for CGPA
+summary(depression$CGPA)
+boxplot(depression$CGPA, ylab= "CGPA", main="BoxPlot of CGPA")
+hist(depression$CGPA, main ="Histogram of CGPA")
+```
+
+
+```{r predictors}
+#summary for our predictors
+depression$Gender_num      <- as.integer(depression$Gender_f == "Male")
+depression$Depression_num  <- as.integer(depression$Depression_f == "Yes")
+depression$Dietary_num <- as.integer(depression$Dietary.Habits_f)
+depression$Sleep_num   <- as.integer(depression$Sleep.Duration_f)
+
+summary_table <- depression %>%
+  summarise(
+    WorkStudy_mean = mean(Work.Study.Hours, na.rm = TRUE),
+    WorkStudy_sd = sd(Work.Study.Hours, na.rm = TRUE),
+    WorkStudy_skew = skewness(Work.Study.Hours,na.rm=TRUE),
+    Academic_mean = mean(Academic.Pressure, na.rm = TRUE),
+    Academic_sd = sd(Academic.Pressure, na.rm = TRUE),
+    Academic_skew = skewness(Academic.Pressure, na.rm = TRUE),
+    Financial_mean = mean(Financial.Stress, na.rm = TRUE),
+    Financial_sd = sd(Financial.Stress, na.rm = TRUE),
+    Financial_skew = skewness(Financial.Stress, na.rm=TRUE),
+    Financial_missing =  sum(is.na(Financial.Stress)),
+    Sleep_mean     = mean(Sleep_num, na.rm = TRUE),
+    Sleep_sd       = sd(Sleep_num, na.rm = TRUE),
+    Sleep_skew     = skewness(Sleep_num, na.rm = TRUE),
+    Study_mean=mean(Study.Satisfaction, na.rm=TRUE),
+    Study_sd=sd(Study.Satisfaction, na.rm=TRUE),
+    Study_skew = skewness(Study.Satisfaction, na.rm=TRUE),
+    Diet_mean      = mean(Dietary_num, na.rm = TRUE),
+    Diet_sd        = sd(Dietary_num, na.rm = TRUE),
+    Diet_skew      = skewness(Dietary_num, na.rm = TRUE),
+    Depression_prop = mean(Depression_num, na.rm = TRUE),          # proportion Yes
+    Gender_prop_male = mean(Gender_num, na.rm = TRUE),
+    SuicidalThoughtsProb = mean(Have.you.ever.had.suicidal.thoughts.., na.rm= TRUE),
+    FamHistMental = mean(Family.History.of.Mental.Illness, na.rm= TRUE),
+  )
+summary_table
+```
+
+
+```{r linear regression model}
+#fitting lin reg model
+depression1<-lm(CGPA ~ Gender + Depression+Academic.Pressure+Financial.Stress+Work.Study.Hours+Sleep.Duration+Study.Satisfaction+ Dietary.Habits+ Have.you.ever.had.suicidal.thoughts..+ Family.History.of.Mental.Illness + Gender*Depression , data= depression, na.action = na.exclude)
+
+#obtaining linear regression model
+#summary(depression1)
+#plotting response variable to see if it's linear
+depressfitted1 <- fitted(depression1)
+depressresid1 <- resid(depression1)
+
+#response vs fitted
+plot(depression$CGPA ~ depressfitted1, ylab="Response1", xlab="Fitted1")
+
+#resid vx fitted
+plot(depressresid1 ~ depressfitted1, ylab="Residuals1", xlab="Fitted1")
+
+#pairs plot
+num_cols <- sapply(depression, is.numeric)
+pairs(depression[, num_cols])
+
+#resid vs predictors
+#for(i in c(1:11)){
+ # plot(depressresid1 ~ depression[,i], ylab="Residuals", xlab=names(depression)[i])
+#}
+#test this
+par(mfrow = c(2, 3))
+for (nm in names(depression)) {
+  x <- depression[[nm]]
+  if (is.numeric(x)) {
+    plot(depressresid1 ~ x, ylab = "Residuals", xlab = nm)
+  } else if (is.factor(x)) {
+    boxplot(depressresid1 ~ x, ylab = "Residuals", xlab = nm)
+  }
+}
+par(mfrow = c(1, 1))
+
+plot(depressresid1 , ylab="Residuals", xlab="Observation number")
+qqnorm(depressresid1 )
+qqline(depressresid1 )
+```
+
+
+```{r}
+#install.packages("car")
+library(car) # for vif
+library(MASS)
+bc <- boxcox(depression1, plotit = TRUE)
+
+lambda <- bc$x[which.max(bc$y)]
+print(paste("Optimal Lambda:", lambda))
+summary(depression1)
+```
+
+
+```{r}
+library(car) # for vif
+library(MASS)
+# Dropped: Financial.Stress, Work.Study.Hours, Dietary.Habits, Suicidal.Thoughts,
+# Family.History, and the Interaction term.
+# Kept: Gender, Depression, Academic.Pressure, Sleep.Duration, Study.Satisfaction
+model2 <- lm(CGPA ~ Gender + Depression + Academic.Pressure + Sleep.Duration + Study.Satisfaction,
+             data = depression,
+             na.action = na.exclude)
+
+length(resid(model2))
+length(resid(depression1))
+
+print("Variance Inflation Factors (VIF):")
+vif(model2)
+```
+
+
+```{r}
+anova(model2, depression1)
+if (abs(lambda) < 0.01) {
+  depression$CGPA_transformed <- log(depression$CGPA)
+  print("Applied Log Transformation")
+} else {
+  depression$CGPA_transformed <- (depression$CGPA^lambda - 1) / lambda
+  print(paste("Applied Power Transformation with lambda:", lambda))
+}
+
+model3 <- lm(CGPA_transformed ~ Gender + Depression + Academic.Pressure + Sleep.Duration + Study.Satisfaction,
+             data = depression,
+             na.action = na.exclude)
+
+summary(model3)
+```
+
+
+```{r}
+#plotting response variable to see if it's linear
+depressfitted1 <- fitted(model2)
+depressresid1 <- resid(model2)
+
+#response vs fitted
+plot(depression$CGPA ~ depressfitted1, ylab="Response1", xlab="Fitted1")
+
+#resid vx fitted
+plot(depressresid1 ~ depressfitted1, ylab="Residuals1", xlab="Fitted1")
+
+#pairs plot
+num_cols <- sapply(depression, is.numeric)
+pairs(depression[, num_cols])
+
+#resid vs predictors
+par(mfrow = c(2, 3))
+for (nm in names(depression)) {
+  x <- depression[[nm]]
+  if (is.numeric(x)) {
+    plot(depressresid1 ~ x, ylab = "Residuals", xlab = nm)
+  } else if (is.factor(x)) {
+    boxplot(depressresid1 ~ x, ylab = "Residuals", xlab = nm)
+  }
+}
+par(mfrow = c(1, 1))
+
+plot(depressresid1 , ylab="Residuals", xlab="Observation number")
+qqnorm(depressresid1 )
+qqline(depressresid1 )
+```
+
+
+```{r}
+summ <- summary(model2)
+coeffs <- summ$coefficients
+
+dep_coef <- coeffs["Depression", "Estimate"]
+dep_pval <- coeffs["Depression", "Pr(>|t|)"]
+
+conf_int <- confint(model2, "Depression", level=0.95)
+
+print(paste("Coefficient for Depression:", round(dep_coef, 4)))
+print(paste("P-value:", dep_pval))
+print("95% Confidence Interval:")
+print(conf_int)
+```
+
+
+```{r}
+summary(model2)
+depression
+
+hist(resid(model3),
+     breaks = 50,
+     main = "Histogram of Residuals (Model 3)",
+     xlab = "Residuals",
+     col = "lightblue")
+
+
+curve(dnorm(x, mean=mean(resid(model3)), sd=sd(resid(model3))) * length(resid(model3)) * diff(hist(resid(model3), plot=FALSE)$breaks)[1],
+      add=TRUE, col="darkblue", lwd=2)
+```
+
